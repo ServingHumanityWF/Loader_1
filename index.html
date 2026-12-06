@@ -3,6 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preload" as="image" href="shLogo.png" fetchpriority="high" />
+    <link
+      rel="preload"
+      as="image"
+      href="loader_main_page.png"
+      fetchpriority="high"
+    />
     <title>Serving Humanity Welfare Foundation</title>
 
     <!-- ================= CSS ================= -->
@@ -244,51 +251,99 @@
 
     <!-- ================= JAVASCRIPT ================= -->
     <script>
-      const MIN_TIME = 2000; // loader kam az kam itni der (ms) nazar aaye
+      window.addEventListener("load", async function () {
+        const images = ["loader_main_page.png", "shLogo.png"];
 
-      const loader = document.getElementById("sh-loader");
-      const fill = document.getElementById("sh-fill");
-      const percent = document.getElementById("sh-percent");
-      const bar = document.getElementById("sh-bar");
+        // Dono images load hone ka wait
+        await Promise.all(
+          images.map((src) => {
+            return new Promise((resolve) => {
+              const img = new Image();
 
-      const start = Date.now();
-      let progress = 0;
-      let pageLoaded = false;
+              img.onload = async () => {
+                try {
+                  await img.decode();
+                } catch (e) {}
 
-      function render() {
-        const value = Math.floor(progress);
-        fill.style.transform = "scaleX(" + progress / 100 + ")";
-        percent.textContent = value + "%";
-        bar.setAttribute("aria-valuenow", value);
-      }
+                resolve();
+              };
 
-      function finish() {
-        loader.classList.add("hide");
-        document.body.classList.remove("sh-loading");
-        setTimeout(() => loader.remove(), 700);
-      }
+              img.onerror = resolve;
+              img.src = src;
 
-      // Jab tak page load nahi hota, progress 90% ki taraf aahista barhti hai.
-      // Page load hote hi 100% tak pohanch jati hai.
-      function tick() {
-        const target = pageLoaded ? 100 : 90;
-        progress += (target - progress) * (pageLoaded ? 0.15 : 0.03);
-        if (pageLoaded && progress > 99.5) progress = 100;
-        render();
+              if (img.complete) resolve();
+            });
+          }),
+        );
 
-        if (progress < 100) {
-          requestAnimationFrame(tick);
-        } else {
-          setTimeout(finish, 450); // 100% thori der nazar aaye
-        }
-      }
-      requestAnimationFrame(tick);
+        const MIN_TIME = 2000;
 
-      window.addEventListener("load", () => {
+        const loader = document.getElementById("sh-loader");
+        const fill = document.getElementById("sh-fill");
+        const percent = document.getElementById("sh-percent");
+        const bar = document.getElementById("sh-bar");
+
+        if (!loader || !fill || !percent || !bar) return;
+
+        const start = Date.now();
+
+        let progress = 0;
+        let pageLoaded = true;
+        let finished = false;
+
         const wait = Math.max(0, MIN_TIME - (Date.now() - start));
+
         setTimeout(() => {
           pageLoaded = true;
         }, wait);
+
+        function render() {
+          const value = Math.floor(progress);
+
+          fill.style.transform = "scaleX(" + progress / 100 + ")";
+          percent.textContent = value + "%";
+          bar.setAttribute("aria-valuenow", value);
+        }
+
+        function finish() {
+          if (finished) return;
+
+          finished = true;
+
+          loader.classList.add("hide");
+          document.body.classList.remove("sh-loading");
+
+          setTimeout(() => loader.remove(), 700);
+        }
+
+        function tick() {
+          if (finished) return;
+
+          if (!pageLoaded) {
+            // Page load hone tak slow continuous progress
+            progress += 0.025;
+
+            // 90% se aage nahi jayegi
+            progress = Math.min(progress, 90);
+          } else {
+            // Page load hote hi 100% tak smoothly
+            progress += (100 - progress) * 0.035;
+          }
+
+          render();
+
+          if (pageLoaded && progress >= 99.5) {
+            progress = 100;
+            render();
+
+            finish();
+            return;
+          }
+
+          requestAnimationFrame(tick);
+        }
+
+        requestAnimationFrame(tick);
       });
     </script>
   </body>
