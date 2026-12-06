@@ -29,18 +29,47 @@
       #sh-loader {
         position: fixed;
         inset: 0;
-        z-index: 9999;
+        z-index: 999999;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 28px;
-        background:
-          linear-gradient(rgb(41 10 231 / 30%), rgb(255 255 255 / 70%)),
-          url(loader_main_page.jpg) center 12% / cover no-repeat;
+        overflow: hidden;
+        background: #062f42;
         transition:
           opacity 0.6s ease,
           visibility 0.6s ease;
+      }
+
+      /* Full-screen loader background image */
+      .sh-loader-bg {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+        object-position: center 12%;
+      }
+
+      #sh-loader::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        background: linear-gradient(
+          rgb(41 10 231 / 30%),
+          rgb(255 255 255 / 70%)
+        );
+        pointer-events: none;
+      }
+
+      .sh-stage,
+      .sh-progress {
+        position: relative;
+        z-index: 2;
       }
       #sh-loader.hide {
         opacity: 0;
@@ -206,6 +235,15 @@
   <body class="sh-loading">
     <!-- ================= HTML (loader) ================= -->
     <div id="sh-loader">
+      <img
+        class="sh-loader-bg"
+        src="loader_main_page.jpg"
+        alt=""
+        fetchpriority="high"
+        loading="eager"
+        decoding="sync"
+      >
+
       <div class="sh-stage">
         <div class="sh-ring"></div>
         <div class="sh-orbit">
@@ -251,33 +289,7 @@
 
     <!-- ================= JAVASCRIPT ================= -->
     <script>
-      window.addEventListener("load", async function () {
-        const images = ["loader_main_page.png", "shLogo.png"];
-
-        // Dono images load hone ka wait
-        await Promise.all(
-          images.map((src) => {
-            return new Promise((resolve) => {
-              const img = new Image();
-
-              img.onload = async () => {
-                try {
-                  await img.decode();
-                } catch (e) {}
-
-                resolve();
-              };
-
-              img.onerror = resolve;
-              img.src = src;
-
-              if (img.complete) resolve();
-            });
-          }),
-        );
-
-        const MIN_TIME = 2000;
-
+      (() => {
         const loader = document.getElementById("sh-loader");
         const fill = document.getElementById("sh-fill");
         const percent = document.getElementById("sh-percent");
@@ -285,21 +297,15 @@
 
         if (!loader || !fill || !percent || !bar) return;
 
-        const start = Date.now();
+        const MIN_TIME = 2000;
+        const startTime = performance.now();
 
         let progress = 0;
-        let pageLoaded = true;
+        let readyToFinish = false;
         let finished = false;
-
-        const wait = Math.max(0, MIN_TIME - (Date.now() - start));
-
-        setTimeout(() => {
-          pageLoaded = true;
-        }, wait);
 
         function render() {
           const value = Math.floor(progress);
-
           fill.style.transform = "scaleX(" + progress / 100 + ")";
           percent.textContent = value + "%";
           bar.setAttribute("aria-valuenow", value);
@@ -307,44 +313,82 @@
 
         function finish() {
           if (finished) return;
-
           finished = true;
+          progress = 100;
+          render();
 
           loader.classList.add("hide");
           document.body.classList.remove("sh-loading");
-
           setTimeout(() => loader.remove(), 700);
         }
+
+        function waitForImage(img) {
+          if (!img) return Promise.resolve();
+
+          if (img.complete) {
+            return img.decode ? img.decode().catch(() => {}) : Promise.resolve();
+          }
+
+          return new Promise((resolve) => {
+            img.addEventListener("load", () => {
+              if (img.decode) {
+                img.decode().catch(() => {}).finally(resolve);
+              } else {
+                resolve();
+              }
+            }, { once: true });
+
+            img.addEventListener("error", resolve, { once: true });
+          });
+        }
+
+        const imagesReady = Promise.all([
+          waitForImage(loader.querySelector(".sh-loader-bg")),
+          waitForImage(loader.querySelector(".sh-logo"))
+        ]);
+
+        const pageReady = new Promise((resolve) => {
+          if (document.readyState === "complete") {
+            resolve();
+          } else {
+            window.addEventListener("load", resolve, { once: true });
+          }
+        });
+
+        const minimumTime = new Promise((resolve) => {
+          const remaining = Math.max(
+            0,
+            MIN_TIME - (performance.now() - startTime)
+          );
+          setTimeout(resolve, remaining);
+        });
+
+        Promise.all([imagesReady, pageReady, minimumTime]).then(() => {
+          readyToFinish = true;
+        });
 
         function tick() {
           if (finished) return;
 
-          if (!pageLoaded) {
-            // Page load hone tak slow continuous progress
-            progress += 0.025;
+          if (readyToFinish) {
+            progress += (100 - progress) * 0.08;
 
-            // 90% se aage nahi jayegi
-            progress = Math.min(progress, 90);
+            if (progress >= 99.5) {
+              finish();
+              return;
+            }
           } else {
-            // Page load hote hi 100% tak smoothly
-            progress += (100 - progress) * 0.035;
+            progress += (90 - progress) * 0.0025;
+            progress = Math.min(progress, 90);
           }
 
           render();
-
-          if (pageLoaded && progress >= 99.5) {
-            progress = 100;
-            render();
-
-            finish();
-            return;
-          }
-
           requestAnimationFrame(tick);
         }
 
+        render();
         requestAnimationFrame(tick);
-      });
+      })();
     </script>
   </body>
 </html>
